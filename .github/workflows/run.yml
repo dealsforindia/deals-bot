@@ -2,11 +2,24 @@ name: Deal Hunter
 
 on:
   schedule:
-    - cron: '*/7 * * * *'
+    - cron: '3-59/7 * * * *'
+  pull_request:
+    paths:
+      - bot.py
+      - test_bot.py
+      - .github/workflows/run.yml
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Allow live Telegram posting (unchecked is read-only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
-  group: deal-hunter
+  group: ${{ github.event_name == 'pull_request' && format('deal-hunter-pr-{0}', github.event.pull_request.number) || 'deal-hunter' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,12 +42,28 @@ jobs:
       - name: Install Libraries
         run: pip install requests feedparser
 
-      - name: Run Deal Bot
+      - name: Run regression tests
+        run: python -m unittest -v test_bot
+
+      - name: Check approved Reddit access without posting
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
         env:
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          REDDIT_REFRESH_TOKEN: ${{ secrets.REDDIT_REFRESH_TOKEN }}
+          REDDIT_USER_AGENT: ${{ vars.REDDIT_USER_AGENT }}
+        run: python bot.py --dry-run
+
+      - name: Run Deal Bot
+        if: ${{ github.event_name == 'schedule' || inputs.publish }}
+        env:
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          REDDIT_REFRESH_TOKEN: ${{ secrets.REDDIT_REFRESH_TOKEN }}
+          REDDIT_USER_AGENT: ${{ vars.REDDIT_USER_AGENT }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           EARNKARO_TOKEN: ${{ secrets.EARNKARO_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
           FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
         run: python bot.py
