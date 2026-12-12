@@ -1,0 +1,40 @@
+name: Azure VM status
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  status:
+    if: github.repository == 'dealsforindia/deals-bot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: azure-status
+    permissions:
+      id-token: write
+    env:
+      AZURE_CORE_OUTPUT: none
+    steps:
+      - name: Sign in using OIDC
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Check power and guest agent
+        shell: bash
+        env:
+          GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          VM: ${{ secrets.AZURE_VM_NAME }}
+        run: |
+          set -euo pipefail
+          state="$(az vm get-instance-view -g "$GROUP" -n "$VM" --only-show-errors --query instanceView -o json 2>/dev/null)" || {
+            echo "Unable to read VM status."
+            exit 1
+          }
+          if jq -e 'any(.statuses[]?; .code == "PowerState/running") and any(.vmAgent.statuses[]?; .code == "ProvisioningState/succeeded")' <<<"$state" >/dev/null; then
+            echo "VM running and agent ready."
+          else
+            echo "VM or agent readiness unconfirmed."
+            exit 1
+          fi
